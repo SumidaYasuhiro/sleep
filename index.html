@@ -1,0 +1,2092 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>おやすみクエスト（プロトタイプ）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+  /* ============ デザイントークン ============ */
+  :root {
+    --night-deep:   #131735;   /* 画面背景（夜空の深部） */
+    --night-card:   #1e2350;   /* カード背景 */
+    --night-line:   #343b78;   /* カード枠線 */
+    --purple-main:  #7c5cd6;   /* 主ボタン */
+    --purple-hover: #8f70e6;
+    --moon-gold:    #f5d76e;   /* 月・星・数字強調 */
+    --text-main:    #f0eefc;
+    --text-sub:     #a9a6cf;
+    --morning-bg:   #cfe8f7;   /* 朝画面のみ */
+    --morning-card: #ffffff;
+    --morning-text: #2b4a63;
+    --danger:       #e07a7a;
+    --radius-card:  20px;
+    --radius-btn:   16px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  button, .inv-item, .room-slot, .map-node { touch-action: manipulation; }
+  html, body { height: 100%; }
+  body {
+    font-family: 'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'Hiragino Sans', 'Yu Gothic', sans-serif;
+    background: #0a0c1e;
+    color: var(--text-main);
+    display: flex;
+    justify-content: center;
+  }
+  /* PCでは中央にスマホ幅表示 */
+  #app-frame {
+    width: 100%;
+    max-width: 420px;
+    min-width: 320px;
+    min-height: 100dvh;
+    background: var(--night-deep);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 0 40px rgba(0,0,0,.6);
+  }
+  /* 星空（計測中・ホーム共通の背景装飾） */
+  .starfield {
+    position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0;
+  }
+  .starfield .star {
+    position: absolute; background: #fff; border-radius: 50%;
+    animation: twinkle 3.2s ease-in-out infinite;
+  }
+  @keyframes twinkle { 0%,100%{opacity:.15} 50%{opacity:.8} }
+  @media (prefers-reduced-motion: reduce) {
+    .starfield .star { animation: none; opacity: .4; }
+  }
+
+  /* ============ 画面共通 ============ */
+  .screen {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    padding: 16px 16px 88px;  /* 下部ナビ分の余白 */
+    position: relative;
+    z-index: 1;
+    overflow-y: auto;
+  }
+  .screen.active { display: flex; }
+
+  .app-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px 2px 12px;
+  }
+  .app-title { font-size: 18px; font-weight: 900; letter-spacing: .04em; }
+  .app-title .moon { color: var(--moon-gold); margin-right: 6px; }
+
+  /* ステータスバー */
+  .status-bar {
+    display: flex; gap: 8px; margin-bottom: 14px;
+  }
+  .status-chip {
+    flex: 1;
+    background: var(--night-card);
+    border: 1px solid var(--night-line);
+    border-radius: 14px;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .status-chip .label { font-size: 10px; color: var(--text-sub); }
+  .status-chip .value { font-size: 15px; font-weight: 700; }
+  .status-chip .value.gold { color: var(--moon-gold); }
+
+  .card {
+    background: var(--night-card);
+    border: 1px solid var(--night-line);
+    border-radius: var(--radius-card);
+    padding: 18px 16px;
+    margin-bottom: 14px;
+  }
+  .card .card-label { font-size: 12px; color: var(--text-sub); text-align: center; margin-bottom: 6px; }
+
+  .big-number { font-size: 34px; font-weight: 900; text-align: center; letter-spacing: .02em; }
+  .big-number small { font-size: 18px; font-weight: 700; }
+
+  /* ボタン */
+  .btn {
+    display: block; width: 100%;
+    border: none; cursor: pointer;
+    font-family: inherit; font-weight: 700; font-size: 16px;
+    border-radius: var(--radius-btn);
+    padding: 15px;
+    transition: transform .08s ease, background .15s ease;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn:focus-visible { outline: 3px solid var(--moon-gold); outline-offset: 2px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn-primary { background: var(--purple-main); color: #fff; }
+  .btn-primary:hover { background: var(--purple-hover); }
+  .btn-ghost {
+    background: transparent; color: var(--text-sub);
+    border: 1px solid var(--night-line);
+  }
+  .btn-small { padding: 8px 14px; width: auto; font-size: 13px; }
+
+  /* 相棒キャラ */
+  .partner-area { text-align: center; margin: 8px 0 4px; }
+  .partner-face {
+    font-size: 58px; line-height: 1;
+    display: inline-block;
+    animation: float 3.5s ease-in-out infinite;
+  }
+  @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
+  @media (prefers-reduced-motion: reduce) { .partner-face { animation: none; } }
+  .partner-bubble {
+    background: var(--night-card);
+    border: 1px solid var(--night-line);
+    border-radius: 16px;
+    padding: 10px 14px;
+    font-size: 13px;
+    color: var(--text-main);
+    margin: 10px auto 0;
+    max-width: 300px;
+    position: relative;
+  }
+  .partner-bubble::before {
+    content: ''; position: absolute; top: -7px; left: 50%; transform: translateX(-50%) rotate(45deg);
+    width: 12px; height: 12px;
+    background: var(--night-card);
+    border-left: 1px solid var(--night-line);
+    border-top: 1px solid var(--night-line);
+  }
+
+  /* 目標時間セレクタ */
+  .target-options { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+  .target-options button {
+    font-family: inherit; font-weight: 700; font-size: 14px;
+    padding: 9px 14px; border-radius: 999px; cursor: pointer;
+    background: transparent; color: var(--text-sub);
+    border: 1px solid var(--night-line);
+  }
+  .target-options button.selected {
+    background: var(--purple-main); color: #fff; border-color: var(--purple-main);
+  }
+  .target-options button:focus-visible { outline: 2px solid var(--moon-gold); }
+
+  /* ============ 計測中画面 ============ */
+  #screen-measuring { text-align: center; justify-content: center; }
+  .measuring-moon { font-size: 64px; margin-bottom: 8px; }
+  .measuring-title { font-size: 24px; font-weight: 900; margin-bottom: 4px; }
+  .measuring-sub { font-size: 13px; color: var(--text-sub); margin-bottom: 18px; }
+  .sleeping-partner { font-size: 72px; margin: 6px 0 14px; }
+
+  /* ============ 起床確認（朝画面） ============ */
+  #screen-wake { background: var(--morning-bg); color: var(--morning-text); }
+  #screen-wake .card { background: var(--morning-card); border-color: #b8d8ec; }
+  #screen-wake .card .card-label { color: #6e93ac; }
+  #screen-wake .morning-title { font-size: 22px; font-weight: 900; text-align: center; margin: 14px 0 2px; }
+  #screen-wake .morning-sub { font-size: 13px; text-align: center; color: #6e93ac; margin-bottom: 16px; }
+  .time-flow { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .time-flow .t-label { font-size: 11px; color: #6e93ac; }
+  .time-flow .t-value { font-size: 20px; font-weight: 700; }
+  .time-flow .arrow { color: #9cc2da; font-size: 16px; }
+  .warn-note {
+    font-size: 12.5px; color: #b0632f; background: #fdf1e3;
+    border: 1px solid #f0d5b4; border-radius: 12px;
+    padding: 9px 12px; margin-bottom: 12px; text-align: center;
+  }
+  .link-like {
+    background: none; border: none; cursor: pointer; font-family: inherit;
+    color: #4a7ea6; font-size: 13px; text-decoration: underline;
+    display: block; margin: 0 auto 14px;
+  }
+  #wake-adjust { display: none; }
+  #wake-adjust.open { display: block; }
+  #wake-adjust .target-options button { color: #4a7ea6; border-color: #b8d8ec; }
+  #wake-adjust .target-options button.selected { background: #4a7ea6; color: #fff; border-color: #4a7ea6; }
+
+  /* ============ ターン獲得画面 ============ */
+  #screen-reward {
+    background: radial-gradient(ellipse at 50% 22%, #3a2a75 0%, var(--night-deep) 62%);
+    text-align: center;
+    justify-content: center;
+  }
+  .reward-inner { max-width: 320px; margin: 0 auto; width: 100%; }
+  .reward-title {
+    font-size: 24px; font-weight: 900; color: var(--moon-gold);
+    text-shadow: 0 0 18px rgba(245, 215, 110, .45);
+    margin-bottom: 6px;
+  }
+  .reward-sub { font-size: 13px; color: var(--text-main); margin-bottom: 14px; }
+  .reward-partner {
+    font-size: 68px; line-height: 1; margin-bottom: 10px;
+    display: inline-block;
+    animation: rewardJump .7s ease-in-out 2;
+  }
+  @keyframes rewardJump {
+    0%,100% { transform: translateY(0) scale(1); }
+    40%     { transform: translateY(-14px) scale(1.08); }
+  }
+  @media (prefers-reduced-motion: reduce) { .reward-partner { animation: none; } }
+  .reward-turn-box {
+    background: rgba(30, 35, 80, .8);
+    border: 1px solid var(--moon-gold);
+    border-radius: var(--radius-card);
+    padding: 16px;
+    margin-bottom: 14px;
+    box-shadow: 0 0 24px rgba(245, 215, 110, .12);
+  }
+  .reward-turn-label {
+    display: inline-block;
+    font-size: 12px; font-weight: 700;
+    background: var(--purple-main); color: #fff;
+    border-radius: 999px; padding: 4px 14px;
+    margin-bottom: 8px;
+  }
+  .reward-turn-number {
+    font-size: 52px; font-weight: 900; color: var(--moon-gold);
+    line-height: 1.1;
+    text-shadow: 0 0 22px rgba(245, 215, 110, .4);
+  }
+  .reward-turn-number small { font-size: 20px; font-weight: 700; margin-left: 4px; }
+  .reward-turn-note { font-size: 10.5px; color: var(--text-sub); margin-top: 6px; }
+  .reward-detail { margin-bottom: 18px; }
+  .reward-detail-row { display: flex; }
+  .reward-detail-row > div { flex: 1; }
+  .reward-detail-row > div + div { border-left: 1px solid var(--night-line); }
+  .rd-label { font-size: 11px; color: var(--text-sub); margin-bottom: 2px; }
+  .rd-value { font-size: 16px; font-weight: 700; }
+
+  /* ============ バトル画面 ============ */
+  .stage-label {
+    font-size: 12px; font-weight: 700; color: var(--text-sub);
+    border: 1px solid var(--night-line); border-radius: 999px;
+    padding: 4px 12px;
+  }
+  .enemy-card { text-align: center; padding: 14px 16px; }
+  .enemy-face { font-size: 54px; line-height: 1.2; }
+  .enemy-face.hit { animation: enemyHit .35s ease; }
+  @keyframes enemyHit {
+    0%,100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    60% { transform: translateX(5px); }
+  }
+  @media (prefers-reduced-motion: reduce) { .enemy-face.hit { animation: none; } }
+  .enemy-name { font-size: 16px; font-weight: 700; margin: 2px 0 8px; }
+  .hp-row {
+    display: flex; justify-content: space-between;
+    font-size: 12px; color: var(--text-sub); margin-bottom: 4px;
+  }
+  .hp-bar {
+    height: 10px; border-radius: 999px;
+    background: #10132c; border: 1px solid var(--night-line);
+    overflow: hidden;
+  }
+  .hp-fill {
+    height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #63d471, #9be15d);
+    transition: width .35s ease;
+  }
+  .enemy-hint {
+    font-size: 12px; color: var(--moon-gold);
+    margin-top: 8px; min-height: 18px;
+  }
+  .result-banner {
+    text-align: center; font-size: 18px; font-weight: 900;
+    min-height: 26px; margin-bottom: 6px;
+    letter-spacing: .04em;
+  }
+  .result-banner.win  { color: var(--moon-gold); }
+  .result-banner.lose { color: var(--text-sub); }
+  .result-banner.draw { color: var(--text-main); }
+  .result-banner.pop { animation: resultPop .3s ease; }
+  @keyframes resultPop {
+    0% { transform: scale(.7); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) { .result-banner.pop { animation: none; } }
+  .battle-log {
+    font-size: 11.5px; color: var(--text-sub); line-height: 1.8;
+    background: rgba(16, 19, 44, .6);
+    border: 1px solid var(--night-line); border-radius: 12px;
+    padding: 8px 12px; margin-bottom: 10px;
+    min-height: 66px;
+  }
+  .turn-row { text-align: center; font-size: 13px; margin-bottom: 6px; }
+  .turn-row b { color: var(--moon-gold); font-size: 16px; }
+  .no-turn-note {
+    text-align: center; font-size: 12.5px; color: var(--moon-gold);
+    background: rgba(245, 215, 110, .08);
+    border: 1px solid rgba(245, 215, 110, .35);
+    border-radius: 12px; padding: 8px; margin-bottom: 8px;
+    line-height: 1.7;
+  }
+  .hand-buttons { display: flex; gap: 10px; margin-top: auto; }
+  .hand-btn {
+    flex: 1; border: none; cursor: pointer;
+    font-family: inherit; color: #fff;
+    border-radius: var(--radius-btn);
+    padding: 12px 4px 10px;
+    font-size: 28px; line-height: 1.2;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    transition: transform .08s ease, filter .15s ease;
+  }
+  .hand-btn span { font-size: 14px; font-weight: 900; }
+  .hand-btn small { font-size: 9px; opacity: .85; font-weight: 700; }
+  .hand-btn:active { transform: scale(.95); }
+  .hand-btn:hover { filter: brightness(1.1); }
+  .hand-btn:focus-visible { outline: 3px solid var(--moon-gold); outline-offset: 2px; }
+  .hand-btn:disabled { opacity: .35; cursor: default; }
+  .hand-g { background: #c96a58; }
+  .hand-c { background: #4d9e63; }
+  .hand-p { background: #5a7de0; }
+  .victory-panel {
+    position: absolute; inset: 0; z-index: 20;
+    background: rgba(8, 10, 25, .82);
+    display: none; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .victory-panel.open { display: flex; }
+  .victory-card {
+    width: 100%; max-width: 300px;
+    background: var(--night-card);
+    border: 1px solid var(--moon-gold);
+    border-radius: var(--radius-card);
+    padding: 24px 18px;
+    text-align: center;
+    box-shadow: 0 0 30px rgba(245, 215, 110, .15);
+  }
+  .victory-title { font-size: 19px; font-weight: 900; color: var(--moon-gold); margin-bottom: 10px; }
+  .victory-emoji { font-size: 44px; margin-bottom: 12px; }
+  .victory-rewards { font-size: 13.5px; line-height: 2; margin-bottom: 16px; }
+  .victory-rewards b { color: var(--moon-gold); }
+
+  /* ============ マップ画面 ============ */
+  .season-goal {
+    font-size: 12.5px; font-weight: 700; color: var(--moon-gold);
+    background: rgba(245, 215, 110, .08);
+    border: 1px solid rgba(245, 215, 110, .35);
+    border-radius: 12px;
+    padding: 9px 12px; margin-bottom: 12px;
+    text-align: center;
+  }
+  .map-cleared-banner {
+    font-size: 13px; font-weight: 900; color: var(--night-deep);
+    background: var(--moon-gold);
+    border-radius: 12px;
+    padding: 10px 12px; margin-bottom: 12px;
+    text-align: center;
+  }
+  .map-path { position: relative; padding-left: 6px; }
+  .map-path::before {
+    content: '';
+    position: absolute; left: 33px; top: 26px; bottom: 26px;
+    width: 3px; border-radius: 2px;
+    background: var(--night-line);
+  }
+  .map-node {
+    position: relative;
+    display: flex; align-items: center; gap: 12px;
+    padding: 9px 10px;
+    border-radius: 14px;
+    margin-bottom: 6px;
+  }
+  .map-node-icon {
+    width: 46px; height: 46px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px;
+    background: var(--night-card);
+    border: 2px solid var(--night-line);
+    border-radius: 50%;
+    position: relative; z-index: 1;
+  }
+  .map-node.cleared .map-node-icon { border-color: #63d471; }
+  .map-node.current .map-node-icon {
+    border-color: var(--moon-gold);
+    box-shadow: 0 0 14px rgba(245, 215, 110, .35);
+  }
+  .map-node.current {
+    background: rgba(124, 92, 214, .16);
+    border: 1px solid var(--purple-main);
+    cursor: pointer;
+  }
+  .map-node.locked { opacity: .5; }
+  .map-node-body { flex: 1; min-width: 0; }
+  .map-node-label { font-size: 10.5px; color: var(--text-sub); }
+  .map-node-name { font-size: 14.5px; font-weight: 700; }
+  .map-node-status { font-size: 12px; flex-shrink: 0; }
+  .map-node-status .check { color: #63d471; font-weight: 900; font-size: 11.5px; }
+  .map-node-status .now {
+    font-weight: 900; color: var(--moon-gold);
+    border: 1px solid var(--moon-gold); border-radius: 999px;
+    padding: 3px 10px; font-size: 11px;
+  }
+  .map-summary {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 13px; padding: 12px 16px;
+    margin-top: 8px;
+  }
+  .map-summary b { color: var(--moon-gold); font-size: 16px; }
+
+  /* ============ マイルーム画面 ============ */
+  .room-canvas {
+    position: relative;
+    height: 250px;
+    border-radius: var(--radius-card);
+    background: linear-gradient(180deg, #232858 0%, #232858 68%, #3a3161 68%, #46396f 100%);
+    border: 1px solid var(--night-line);
+    margin-bottom: 14px;
+    overflow: hidden;
+  }
+  .room-slot {
+    position: absolute;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    border: 2px dashed rgba(169, 166, 207, .4);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: border-color .15s ease;
+  }
+  .room-slot:hover { border-color: var(--moon-gold); }
+  .room-slot.filled { border-style: solid; border-color: var(--night-line); background: rgba(16,19,44,.35); }
+  .room-slot .slot-emoji { font-size: 30px; line-height: 1.2; }
+  .room-slot .slot-emoji.default-item { opacity: .35; filter: grayscale(.6); }
+  .room-slot .slot-label {
+    font-size: 9px; color: var(--text-sub); margin-top: 2px;
+  }
+  .slot-pos-window { top: 12px; left: 50%; transform: translateX(-50%); width: 96px; height: 66px; }
+  .slot-pos-bed    { top: 92px; left: 50%; transform: translateX(-50%); width: 130px; height: 74px; }
+  .slot-pos-rug    { bottom: 8px; left: 50%; transform: translateX(-50%); width: 110px; height: 46px; }
+  .slot-pos-side-a { bottom: 34px; left: 10px;  width: 76px; height: 70px; }
+  .slot-pos-side-b { bottom: 34px; right: 10px; width: 76px; height: 70px; }
+  .inv-title { font-size: 12.5px; color: var(--text-sub); margin-bottom: 8px; }
+  .inventory { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .inv-item {
+    background: var(--night-card);
+    border: 1px solid var(--night-line);
+    border-radius: 14px;
+    padding: 10px 6px;
+    text-align: center;
+    cursor: pointer;
+    font-family: inherit; color: var(--text-main);
+  }
+  .inv-item:hover { border-color: var(--purple-main); }
+  .inv-item:focus-visible { outline: 2px solid var(--moon-gold); }
+  .inv-item .inv-emoji { font-size: 28px; }
+  .inv-item .inv-name { font-size: 11px; font-weight: 700; margin-top: 4px; }
+  .inv-item .inv-state { font-size: 9.5px; margin-top: 2px; color: var(--text-sub); }
+  .inv-item.placed { border-color: rgba(99, 212, 113, .5); }
+  .inv-item.placed .inv-state { color: #63d471; }
+  .inv-empty {
+    grid-column: 1 / -1;
+    text-align: center; font-size: 12.5px; color: var(--text-sub);
+    padding: 18px 0; line-height: 1.8;
+  }
+
+  /* ============ ショップ画面 ============ */
+  .shop-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .shop-item {
+    background: var(--night-card);
+    border: 1px solid var(--night-line);
+    border-radius: var(--radius-card);
+    padding: 14px 10px;
+    text-align: center;
+  }
+  .shop-item .shop-emoji { font-size: 34px; }
+  .shop-item .shop-name { font-size: 13px; font-weight: 700; margin: 6px 0 2px; }
+  .shop-item .shop-price { font-size: 13px; color: var(--moon-gold); font-weight: 700; margin-bottom: 8px; }
+  .shop-item .shop-price.short { color: var(--danger); }
+  .shop-buy {
+    font-family: inherit; font-weight: 700; font-size: 12.5px;
+    width: 100%; padding: 9px; border-radius: 12px;
+    border: none; cursor: pointer;
+    background: var(--purple-main); color: #fff;
+  }
+  .shop-buy:hover { background: var(--purple-hover); }
+  .shop-buy:focus-visible { outline: 2px solid var(--moon-gold); }
+  .shop-buy.owned {
+    background: transparent; color: #63d471;
+    border: 1px solid rgba(99, 212, 113, .5);
+    cursor: default;
+  }
+  .shop-buy.short-coin { background: #3a3f6e; color: var(--text-sub); }
+
+  /* ============ 仮画面（バトル・マップ・マイルーム） ============ */
+  .stub-box { text-align: center; margin-top: 60px; }
+  .stub-box .emoji { font-size: 56px; margin-bottom: 12px; }
+  .stub-box h2 { font-size: 18px; margin-bottom: 8px; }
+  .stub-box p { font-size: 13px; color: var(--text-sub); line-height: 1.7; }
+  .stub-phase {
+    display: inline-block; margin-top: 12px;
+    font-size: 11px; color: var(--moon-gold);
+    border: 1px solid var(--moon-gold); border-radius: 999px;
+    padding: 4px 12px;
+  }
+
+  /* ============ 下部ナビ ============ */
+  #bottom-nav {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    display: flex;
+    background: #171b3d;
+    border-top: 1px solid var(--night-line);
+    z-index: 10;
+    padding-bottom: env(safe-area-inset-bottom, 0);
+  }
+  #bottom-nav button {
+    flex: 1; background: none; border: none; cursor: pointer;
+    font-family: inherit;
+    padding: 10px 0 12px;
+    color: var(--text-sub);
+    font-size: 11px; font-weight: 700;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  #bottom-nav button .nav-icon { font-size: 20px; line-height: 1; filter: grayscale(1) opacity(.6); }
+  #bottom-nav button.active { color: var(--moon-gold); }
+  #bottom-nav button.active .nav-icon { filter: none; }
+  #bottom-nav button:focus-visible { outline: 2px solid var(--moon-gold); outline-offset: -2px; }
+  #bottom-nav.hidden { display: none; }
+
+  /* ============ モーダル ============ */
+  .modal-back {
+    position: absolute; inset: 0; z-index: 50;
+    background: rgba(8, 10, 25, .72);
+    display: none; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .modal-back.open { display: flex; }
+  /* モーダル・オーバーレイ表示中は背景スクロールを停止 */
+  #app-frame.modal-lock .screen.active { overflow: hidden; }
+  .modal {
+    width: 100%; max-width: 320px;
+    background: var(--night-card);
+    border: 1px solid var(--night-line);
+    border-radius: var(--radius-card);
+    padding: 22px 18px;
+    text-align: center;
+  }
+  .modal h3 { font-size: 17px; margin-bottom: 10px; }
+  .modal p { font-size: 13px; color: var(--text-sub); line-height: 1.7; margin-bottom: 16px; white-space: pre-line; }
+  .modal .btn + .btn { margin-top: 10px; }
+
+  /* 限定家具ドロップの強調表示 */
+  .victory-rewards .drop {
+    margin-top: 8px; padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(245, 215, 110, .12);
+    border: 1px solid var(--moon-gold);
+    color: var(--moon-gold); font-weight: 900;
+  }
+
+  /* ============ トースト（獲得・購入・設置のフィードバック） ============ */
+  #toast {
+    position: absolute; left: 50%; bottom: 86px; z-index: 60;
+    transform: translateX(-50%);
+    background: #0d1029;
+    border: 1px solid var(--moon-gold);
+    color: var(--text-main);
+    font-size: 12.5px; font-weight: 700;
+    border-radius: 999px;
+    padding: 9px 18px;
+    max-width: calc(100% - 32px);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    opacity: 0; pointer-events: none;
+    transition: opacity .25s ease, transform .25s ease;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(-4px); }
+  @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+
+  /* ============ デバッグメニュー ============ */
+  #debug-toggle {
+    position: absolute; top: 10px; right: 10px; z-index: 40;
+    background: none; border: none; cursor: pointer;
+    font-size: 14px; opacity: .25; padding: 6px;
+  }
+  #debug-panel {
+    position: absolute; top: 40px; right: 10px; z-index: 41;
+    background: #0d1029; border: 1px solid var(--night-line);
+    border-radius: 12px; padding: 10px;
+    display: none; flex-direction: column; gap: 6px;
+    width: 190px;
+  }
+  #debug-panel.open { display: flex; }
+  #debug-panel button {
+    font-family: inherit; font-size: 12px; font-weight: 700;
+    background: var(--night-card); color: var(--text-sub);
+    border: 1px solid var(--night-line); border-radius: 8px;
+    padding: 8px; cursor: pointer; text-align: left;
+  }
+  #debug-panel button:hover { color: var(--text-main); }
+  #debug-panel .debug-title { font-size: 10px; color: var(--text-sub); text-align: center; }
+
+  .dev-badge {
+    font-size: 10px; color: var(--night-deep);
+    background: var(--moon-gold);
+    border-radius: 6px; padding: 1px 6px; margin-right: 6px;
+    vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+<div id="app-frame">
+
+  <div class="starfield" id="starfield" aria-hidden="true"></div>
+
+  <!-- デバッグメニュー（右上・目立たない） -->
+  <button id="debug-toggle" aria-label="デバッグメニュー">⚙︎</button>
+  <div id="debug-panel">
+    <div class="debug-title">開発用デバッグ</div>
+    <button data-debug="add-turns">ターンを10追加</button>
+    <button data-debug="add-coins">コインを500追加</button>
+    <button data-debug="enemy-hp1">敵HPを1にする</button>
+    <button data-debug="enemy-reset">敵をリセット</button>
+    <button data-debug="map-reset">マップ進行をリセット</button>
+    <button data-debug="sleep-now">睡眠開始状態にする</button>
+    <button data-debug="force-wake">起床確認画面へ移動</button>
+    <button data-debug="reset-all">全データ初期化</button>
+  </div>
+
+  <!-- ============ 1. 睡眠ホーム ============ -->
+  <section class="screen" id="screen-home">
+    <div class="app-header">
+      <div class="app-title"><span class="moon">🌙</span>おやすみクエスト</div>
+    </div>
+
+    <div class="status-bar">
+      <div class="status-chip">
+        <div class="label">プレイヤー</div>
+        <div class="value">😺 Lv.<span id="home-level">12</span></div>
+      </div>
+      <div class="status-chip">
+        <div class="label">夢コイン</div>
+        <div class="value gold">🪙 <span id="home-coins">1,250</span></div>
+      </div>
+      <div class="status-chip">
+        <div class="label">エリア</div>
+        <div class="value"><span id="home-area">1-2</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">今夜の目標睡眠時間</div>
+      <div class="big-number" id="home-target">7<small>時間</small>00<small>分</small></div>
+      <div class="target-options" id="target-options" role="group" aria-label="目標睡眠時間の選択"></div>
+    </div>
+
+    <div class="partner-area">
+      <span class="partner-face" id="partner-face">🐱</span>
+      <div class="partner-bubble" id="partner-message">よく眠ると、たくさんのターンがもらえるよ！</div>
+    </div>
+
+    <div style="margin-top:auto; padding-top:16px;">
+      <div style="text-align:center; font-size:12px; color:var(--text-sub); margin-bottom:8px;">
+        保有ターン：<b id="home-turns" style="color:var(--moon-gold);">0</b> ターン
+      </div>
+      <button class="btn btn-primary" id="btn-sleep">🌙 おやすみする</button>
+    </div>
+  </section>
+
+  <!-- ============ 2. おやすみ開始（計測中） ============ -->
+  <section class="screen" id="screen-measuring">
+    <div class="measuring-moon" aria-hidden="true">🌙</div>
+    <div class="measuring-title">おやすみ開始</div>
+    <div class="measuring-sub">計測を開始しました</div>
+
+    <div class="sleeping-partner" aria-hidden="true">😴</div>
+
+    <div class="card" style="max-width:280px; margin-left:auto; margin-right:auto;">
+      <div class="card-label">計測開始時刻</div>
+      <div class="big-number" id="measuring-start-time">--:--</div>
+    </div>
+
+    <p style="font-size:12.5px; color:var(--text-sub); line-height:1.8; margin-bottom:20px;">
+      朝、ブラウザに戻ると<br>睡眠時間を確認します
+    </p>
+
+    <div style="max-width:280px; margin:0 auto; width:100%;">
+      <button class="btn btn-primary" id="btn-test-morning" style="margin-bottom:10px;">
+        <span class="dev-badge">開発用</span>朝になったことを試す
+      </button>
+      <button class="btn btn-ghost" id="btn-cancel-measuring">計測をやめる</button>
+    </div>
+  </section>
+
+  <!-- ============ 3. 起床確認 ============ -->
+  <section class="screen" id="screen-wake">
+    <div class="morning-title">☀️ おはようございます！</div>
+    <div class="morning-sub">睡眠時間を確認します</div>
+
+    <div class="card">
+      <div class="time-flow">
+        <div class="t-label">🌙 昨夜の計測開始</div>
+        <div class="t-value" id="wake-start-time">--:--</div>
+        <div class="arrow">↓</div>
+        <div class="t-label">☀️ 現在時刻</div>
+        <div class="t-value" id="wake-now-time">--:--</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">睡眠時間（自動計算）</div>
+      <div class="big-number" id="wake-duration">--</div>
+    </div>
+
+    <div class="warn-note" id="wake-warning" style="display:none;"></div>
+
+    <p style="text-align:center; font-size:13px; margin-bottom:10px;">この時間で記録しますか？</p>
+
+    <button class="link-like" id="btn-open-adjust">起きた時間を修正する</button>
+
+    <div id="wake-adjust" class="card">
+      <div class="card-label">睡眠時間を選び直す</div>
+      <div class="target-options" id="adjust-options" role="group" aria-label="睡眠時間の修正"></div>
+    </div>
+
+    <div style="margin-top:auto; padding-top:8px;">
+      <button class="btn btn-primary" id="btn-confirm-sleep" style="margin-bottom:10px;">記録する</button>
+      <button class="btn btn-ghost" id="btn-still-sleeping" style="background:#fff; color:#4a7ea6; border-color:#b8d8ec;">まだ寝ている</button>
+    </div>
+  </section>
+
+  <!-- ============ 4. ターン獲得（結果） ============ -->
+  <section class="screen" id="screen-reward">
+    <div class="reward-inner">
+      <div class="reward-title">✨ ナイススリープ！ ✨</div>
+      <div class="reward-sub" id="reward-sub"></div>
+
+      <div class="reward-partner" id="reward-partner" aria-hidden="true">😸</div>
+
+      <div class="reward-turn-box">
+        <div class="reward-turn-label">本日の獲得ターン</div>
+        <div class="reward-turn-number"><span id="reward-turns">0</span><small>ターン</small></div>
+        <div class="reward-turn-note">※ターンはバトルで使用します</div>
+      </div>
+
+      <div class="card reward-detail">
+        <div class="reward-detail-row">
+          <div>
+            <div class="rd-label">睡眠時間</div>
+            <div class="rd-value" id="reward-actual">--</div>
+          </div>
+          <div>
+            <div class="rd-label">目標</div>
+            <div class="rd-value" id="reward-target">--</div>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary" id="btn-go-battle">⚔️ バトルへ行く！</button>
+      <button class="btn btn-ghost" id="btn-reward-home" style="margin-top:10px;">ホームへもどる</button>
+    </div>
+  </section>
+
+  <!-- ============ 5-7. バトル ============ -->
+  <section class="screen" id="screen-battle">
+    <div class="app-header">
+      <div class="app-title">⚔️ バトル</div>
+      <div class="stage-label" id="battle-stage-label">エリア1 ステージ1</div>
+    </div>
+
+    <div class="card enemy-card">
+      <div class="enemy-face" id="enemy-face">🟦</div>
+      <div class="enemy-name" id="enemy-name">スライム</div>
+      <div class="hp-row"><span>HP</span><span id="enemy-hp-text">18/18</span></div>
+      <div class="hp-bar"><div class="hp-fill" id="enemy-hp-fill" style="width:100%"></div></div>
+      <div class="enemy-hint" id="enemy-hint"></div>
+    </div>
+
+    <div class="result-banner" id="result-banner" aria-live="polite"></div>
+
+    <div class="battle-log" id="battle-log" aria-label="バトルログ"></div>
+
+    <div class="turn-row">所持ターン：<b id="battle-turns">0</b> ターン</div>
+    <div class="no-turn-note" id="no-turn-note" style="display:none;">
+      今日のターンを使い切りました<br>次の睡眠でターンを獲得できます
+    </div>
+
+    <button class="btn btn-primary" id="btn-open-treasure" style="display:none; margin-top:auto;">🎁 宝箱をあける</button>
+
+    <div class="hand-buttons" id="hand-buttons">
+      <button class="hand-btn hand-g" data-hand="g">✊<span>グー</span><small>勝つと2ダメージ</small></button>
+      <button class="hand-btn hand-c" data-hand="c">✌️<span>チョキ</span><small>勝つと予測表示</small></button>
+      <button class="hand-btn hand-p" data-hand="p">🖐️<span>パー</span><small>勝つとコイン+1</small></button>
+    </div>
+
+    <!-- 敵撃破・エリアクリアのオーバーレイ -->
+    <div class="victory-panel" id="victory-panel">
+      <div class="victory-card">
+        <div class="victory-title" id="victory-title">モンスターを倒した！</div>
+        <div class="victory-emoji" id="victory-emoji">🟦💫 🎁</div>
+        <div class="victory-rewards" id="victory-rewards"></div>
+        <button class="btn btn-primary" id="btn-next-stage">つぎのステージへ</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 8. マップ ============ -->
+  <section class="screen" id="screen-map">
+    <div class="app-header">
+      <div class="app-title">🗺️ まどろみの森</div>
+      <div class="stage-label">エリア1</div>
+    </div>
+
+    <div class="season-goal" id="season-goal"></div>
+
+    <div class="map-cleared-banner" id="map-cleared-banner" style="display:none;">
+      🏆 エリアクリア！ まどろみの森を制覇した！
+    </div>
+
+    <div class="map-path" id="map-path"></div>
+
+    <div class="card map-summary">
+      <span>ステージクリア</span>
+      <b id="map-clear-count">0 / 5</b>
+    </div>
+  </section>
+
+  <!-- ============ 10. マイルーム ============ -->
+  <section class="screen" id="screen-myroom">
+    <div class="app-header">
+      <div class="app-title">🏠 マイルーム</div>
+      <button class="btn btn-primary btn-small" id="btn-to-shop">🛒 ショップ</button>
+    </div>
+
+    <div class="room-canvas" id="room-canvas"></div>
+
+    <div class="inv-title">所持家具（タップで設置・移動）</div>
+    <div class="inventory" id="furniture-inventory"></div>
+  </section>
+
+  <!-- ============ 9. ショップ ============ -->
+  <section class="screen" id="screen-shop">
+    <div class="app-header">
+      <div class="app-title">🛒 ショップ</div>
+      <div class="stage-label">🪙 <span id="shop-coins">0</span></div>
+    </div>
+
+    <div class="shop-grid" id="shop-grid"></div>
+
+    <button class="btn btn-ghost" id="btn-shop-back" style="margin-top:12px;">← マイルームへもどる</button>
+  </section>
+
+  <!-- ============ 下部ナビ ============ -->
+  <nav id="bottom-nav" aria-label="メインメニュー">
+    <button data-nav="home" class="active"><span class="nav-icon">🌙</span>睡眠</button>
+    <button data-nav="battle"><span class="nav-icon">⚔️</span>バトル</button>
+    <button data-nav="map"><span class="nav-icon">🗺️</span>マップ</button>
+    <button data-nav="myroom"><span class="nav-icon">🏠</span>マイルーム</button>
+  </nav>
+
+  <!-- ============ 汎用モーダル ============ -->
+  <div class="modal-back" id="modal-back">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3 id="modal-title"></h3>
+      <p id="modal-body"></p>
+      <div id="modal-buttons"></div>
+    </div>
+  </div>
+
+  <!-- ============ トースト ============ -->
+  <div id="toast" role="status" aria-live="polite"></div>
+
+</div>
+
+<script>
+'use strict';
+
+/* ============================================================
+   CONFIG：調整可能な値はここに集約（バランス調整・差し替え用）
+   ============================================================ */
+const CONFIG = {
+  storageKey: 'oyasumi-quest-v1',
+  // 目標睡眠時間の選択肢（分）
+  targetOptions: [360, 390, 420, 450, 480],
+  defaultTargetMinutes: 420,
+  // 起床確認画面での睡眠時間修正の選択肢（分）
+  adjustOptions: [330, 360, 390, 420, 450, 480],
+  // ターン獲得テーブル：目標との差の絶対値（分）→ 獲得ターン
+  turnTable: [
+    { maxDiff: 15, turns: 10 },
+    { maxDiff: 30, turns: 9 },
+    { maxDiff: 60, turns: 8 },
+    { maxDiff: 90, turns: 7 },
+  ],
+  maxTurns: 10,  // 目標以上眠れた場合は満額
+  minTurns: 6,   // どれだけ不足しても最低6ターンは獲得（遊べなくならない設計）
+  invalidMaxMinutes: 1440,  // 24時間以上は不正値として記録確定不可
+  // ブラウザ復帰時に起床確認を出す最低経過時間（分）
+  wakeCheckThresholdMinutes: 240,   // 4時間
+  // 異常値ガード
+  shortSleepWarnMinutes: 240,       // 4時間未満：確認文言
+  longSleepWarnMinutes: 960,        // 16時間以上：修正を促す
+  // 開発用「朝になったことを試す」で遡らせる睡眠時間（分）
+  devMorningSleepMinutes: 455,      // 7時間35分
+  // 初期値
+  initialState: {
+    level: 12,
+    exp: 0,
+    coins: 1250,
+    turns: 0,
+    area: '1-2',
+    targetMinutes: 420,
+    sleeping: false,
+    sleepStartAt: null,       // epoch ms
+    lastWakeAt: null,         // epoch ms
+    lastSleepMinutes: null,   // 直近の確定睡眠時間（フェーズ2のターン計算で使用）
+    lastPlayDate: null,
+    rewardedSessionId: null,  // ターン付与済みの睡眠セッションID（二重付与防止）
+    stageIndex: 0,            // 現在ステージ（ENEMIES配列のインデックス）
+    enemyHp: null,            // 現在の敵の残りHP（nullなら未初期化）
+    bossRound: 0,             // ボスのじゃんけん回数（3回ごとに傾向変化）
+    areaCleared: false,       // エリア1クリア済みか
+    ownedFurniture: [],       // 所持家具ID（各種類1個のみ）
+    placedFurniture: {},      // 設置状態 { 枠ID: 家具ID }（1枠1個）
+    schemaVersion: 2,         // 保存データの版（宝箱ステージ挿入でv2）
+  },
+};
+
+/* ============================================================
+   ASSETS：画像・文言の一元管理（後から画像差し替え可能な構造）
+   ============================================================ */
+const ASSETS = {
+  partner: {
+    face: '🐱',          // 相棒（猫）。画像化する場合はここをパスに差し替え
+    sleeping: '😴',
+    messages: {
+      home: 'よく眠ると、たくさんのターンがもらえるよ！',
+      hasTurns: 'ターンがあるよ！バトルで使ってみよう！',
+    },
+  },
+};
+
+/* ============================================================
+   ENEMIES：敵データ（バランス調整はここを編集）
+   ※指示書のステージ3「宝箱」はフェーズ4（マップ）で挿入予定
+   ============================================================ */
+const ENEMIES = [
+  {
+    id: 'slime', name: 'スライム', emoji: '🟦',
+    hp: 18,
+    weights: { g: 0.50, c: 0.25, p: 0.25 },
+    reward: { coin: 30, exp: 15 },
+  },
+  {
+    id: 'mushroom', name: 'キノコモンスター', emoji: '🍄',
+    hp: 22,
+    weights: { g: 0.25, c: 0.50, p: 0.25 },
+    reward: { coin: 35, exp: 20 },
+  },
+  {
+    id: 'wolf', name: 'オオカミ', emoji: '🐺',
+    hp: 30,
+    weights: { g: 0.25, c: 0.25, p: 0.50 },
+    reward: { coin: 50, exp: 30 },
+  },
+  {
+    id: 'boss-cat', name: '悪夢の黒猫', emoji: '🐈‍⬛', boss: true,
+    hp: 60,
+    // 3回ごとに傾向が変化（均等ベースに偏りをローテーション）
+    phases: [
+      { g: 0.34, c: 0.33, p: 0.33 },
+      { g: 0.20, c: 0.60, p: 0.20 },
+      { g: 0.20, c: 0.20, p: 0.60 },
+      { g: 0.60, c: 0.20, p: 0.20 },
+    ],
+    reward: { coin: 200, exp: 100, furniture: { id: 'moon-bed', name: '月夜のベッド' } },
+  },
+];
+const HAND_NAMES = { g: 'グー', c: 'チョキ', p: 'パー' };
+const HAND_EMOJI = { g: '✊', c: '✌️', p: '🖐️' };
+const ENEMY_BY_ID = Object.fromEntries(ENEMIES.map(e => [e.id, e]));
+
+/* ============================================================
+   STAGES：エリア1「まどろみの森」のステージ構成（マップの一本道）
+   ============================================================ */
+const STAGES = [
+  { type: 'battle',   enemyId: 'slime',    label: 'ステージ1' },
+  { type: 'battle',   enemyId: 'mushroom', label: 'ステージ2' },
+  { type: 'treasure', label: 'ステージ3', reward: { coin: 50 } },
+  { type: 'battle',   enemyId: 'wolf',     label: 'ステージ4' },
+  { type: 'battle',   enemyId: 'boss-cat', label: 'ボス', boss: true },
+];
+const AREA1 = {
+  name: 'まどろみの森',
+  seasonGoal: '🎯 シーズンゴール：14日以内にエリアボスを倒そう！',
+};
+
+/* ============================================================
+   FURNITURE / SLOTS：家具と設置枠（フェーズ5）
+   - 家具は各種類1個のみ所持・再購入不可
+   - slotType が一致する枠にのみ設置可能
+   - shopHidden: true はショップ非売品（ボス報酬限定）
+   ============================================================ */
+const FURNITURE = [
+  { id: 'fluffy-bed',  name: 'ふかふかベッド', emoji: '🛏️', price: 500, slotType: 'bed' },
+  { id: 'moon-window', name: '月あかりの窓',   emoji: '🪟', price: 800, slotType: 'window' },
+  { id: 'star-rug',    name: '星のラグ',       emoji: '💠', price: 300, slotType: 'rug' },
+  { id: 'star-lamp',   name: '星のランプ',     emoji: '🪔', price: 400, slotType: 'side' },
+  { id: 'wood-shelf',  name: '木の本棚',       emoji: '📚', price: 600, slotType: 'side' },
+  { id: 'plant',       name: '観葉植物',       emoji: '🪴', price: 350, slotType: 'side' },
+  { id: 'moon-bed',    name: '月夜のベッド',   emoji: '🌙', price: null, slotType: 'bed', shopHidden: true },
+];
+const FURNITURE_BY_ID = Object.fromEntries(FURNITURE.map(f => [f.id, f]));
+
+const SLOTS = [
+  { id: 'window', name: '窓枠',     type: 'window' },
+  { id: 'bed',    name: 'ベッド枠', type: 'bed' },
+  { id: 'rug',    name: 'ラグ枠',   type: 'rug' },
+  { id: 'side-a', name: 'サイド枠A', type: 'side' },
+  { id: 'side-b', name: 'サイド枠B', type: 'side' },
+];
+// 空き枠のデフォルト表示（指示書の「初期部屋」：シンプルなベッド・小さな窓）
+const SLOT_DEFAULTS = { bed: '🛏', window: '🪟' };
+
+/* ============================================================
+   storage：localStorage 操作は専用関数に集約
+   ============================================================ */
+const storage = {
+  load() {
+    try {
+      const raw = localStorage.getItem(CONFIG.storageKey);
+      if (!raw) return { ...CONFIG.initialState };
+      const data = { ...CONFIG.initialState, ...JSON.parse(raw) };
+      // v1→v2移行：宝箱ステージ（3番目）挿入により、旧stageIndex 2以降は+1ずらす
+      if (!JSON.parse(raw).schemaVersion) {
+        if (data.stageIndex >= 2) data.stageIndex += 1;
+        data.schemaVersion = 2;
+      }
+      return storage.sanitize(data);
+    } catch (e) {
+      console.warn('保存データの読込に失敗。初期化します。', e);
+      return { ...CONFIG.initialState };
+    }
+  },
+  /* 欠損・破損データの補正：どんな保存内容でも進行不能にしない */
+  sanitize(data) {
+    const ini = CONFIG.initialState;
+    const num = (v, d) => (Number.isFinite(v) ? v : d);
+    data.level = Math.max(1, num(data.level, ini.level));
+    data.exp = Math.max(0, num(data.exp, 0));
+    data.coins = Math.max(0, num(data.coins, ini.coins));
+    data.turns = Math.max(0, num(data.turns, 0));
+    data.targetMinutes = CONFIG.targetOptions.includes(data.targetMinutes)
+      ? data.targetMinutes : CONFIG.defaultTargetMinutes;
+    data.stageIndex = Math.min(Math.max(0, num(data.stageIndex, 0)), STAGES.length - 1);
+    data.areaCleared = data.areaCleared === true;
+    data.bossRound = Math.max(0, num(data.bossRound, 0));
+    // 睡眠状態の整合：計測中なのに開始時刻がなければ計測解除
+    data.sleeping = data.sleeping === true;
+    if (data.sleeping && !Number.isFinite(data.sleepStartAt)) {
+      data.sleeping = false;
+      data.sleepStartAt = null;
+    }
+    // 敵HP：数値以外・0以下は未初期化扱い（入場時に最大HPで再設定）
+    if (!Number.isFinite(data.enemyHp) || data.enemyHp <= 0) data.enemyHp = null;
+    // 家具：未知IDを除去、設置は「所持済み・枠が実在・タイプ一致」のみ残す
+    if (!Array.isArray(data.ownedFurniture)) data.ownedFurniture = [];
+    data.ownedFurniture = [...new Set(data.ownedFurniture.filter(id => FURNITURE_BY_ID[id]))];
+    if (!data.placedFurniture || typeof data.placedFurniture !== 'object' || Array.isArray(data.placedFurniture)) {
+      data.placedFurniture = {};
+    }
+    for (const [slotId, fid] of Object.entries(data.placedFurniture)) {
+      const slot = SLOTS.find(s => s.id === slotId);
+      const f = FURNITURE_BY_ID[fid];
+      if (!slot || !f || slot.type !== f.slotType || !data.ownedFurniture.includes(fid)) {
+        delete data.placedFurniture[slotId];
+      }
+    }
+    return data;
+  },
+  save(state) {
+    try {
+      localStorage.setItem(CONFIG.storageKey, JSON.stringify(state));
+    } catch (e) {
+      console.warn('保存に失敗しました。', e);
+    }
+  },
+  clear() {
+    localStorage.removeItem(CONFIG.storageKey);
+  },
+};
+
+/* ============================================================
+   ゲーム状態
+   ============================================================ */
+let state = storage.load();
+let adjustedMinutes = null;   // 起床確認画面での手動修正値（未修正なら null）
+let busy = false;             // 連打対策
+
+function commit() { storage.save(state); }
+
+/* ============================================================
+   ユーティリティ
+   ============================================================ */
+function fmtClock(ms) {
+  if (!ms) return '--:--';
+  const d = new Date(ms);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function fmtMinutes(min) {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `${h}時間${String(m).padStart(2, '0')}分`;
+}
+function fmtMinutesBig(min) {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `${h}<small>時間</small>${String(m).padStart(2, '0')}<small>分</small>`;
+}
+function elapsedMinutes() {
+  if (!state.sleepStartAt) return 0;
+  return Math.max(0, Math.round((Date.now() - state.sleepStartAt) / 60000));
+}
+function withGuard(fn) {
+  // 連打対策：処理中は無効化
+  return function (...args) {
+    if (busy) return;
+    busy = true;
+    try { fn.apply(this, args); } finally {
+      setTimeout(() => { busy = false; }, 350);
+    }
+  };
+}
+
+/* ============================================================
+   画面制御
+   ============================================================ */
+const SCREENS = ['home', 'measuring', 'wake', 'reward', 'battle', 'map', 'myroom', 'shop'];
+let currentScreen = 'home';
+
+function showScreen(name) {
+  currentScreen = name;
+  SCREENS.forEach(s => {
+    document.getElementById('screen-' + s).classList.toggle('active', s === name);
+  });
+  // 計測中・起床確認では下部ナビを隠す（誤操作防止）
+  const navHidden = (name === 'measuring' || name === 'wake' || name === 'reward');
+  document.getElementById('bottom-nav').classList.toggle('hidden', navHidden);
+  // ナビの選択状態（ショップはマイルーム配下として扱う）
+  const navName = (name === 'shop') ? 'myroom' : name;
+  document.querySelectorAll('#bottom-nav button').forEach(b => {
+    b.classList.toggle('active', b.dataset.nav === navName);
+  });
+  if (name === 'home') renderHome();
+  if (name === 'measuring') renderMeasuring();
+  if (name === 'wake') renderWake();
+  if (name === 'reward') renderReward();
+  if (name === 'battle') renderBattle();
+  if (name === 'map') renderMap();
+  if (name === 'myroom') renderMyRoom();
+  if (name === 'shop') renderShop();
+}
+
+/* ---------- ホーム ---------- */
+function renderHome() {
+  document.getElementById('home-level').textContent = state.level;
+  document.getElementById('home-coins').textContent = state.coins.toLocaleString();
+  document.getElementById('home-area').textContent =
+    state.areaCleared ? '1 クリア' : `1-${state.stageIndex + 1}`;
+  document.getElementById('home-turns').textContent = state.turns;
+  document.getElementById('home-target').innerHTML = fmtMinutesBig(state.targetMinutes);
+  document.getElementById('partner-face').textContent = ASSETS.partner.face;
+  document.getElementById('partner-message').textContent =
+    state.turns > 0 ? ASSETS.partner.messages.hasTurns : ASSETS.partner.messages.home;
+
+  const wrap = document.getElementById('target-options');
+  wrap.innerHTML = '';
+  CONFIG.targetOptions.forEach(min => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = fmtMinutes(min);
+    b.classList.toggle('selected', min === state.targetMinutes);
+    b.addEventListener('click', () => {
+      state.targetMinutes = min;
+      commit();
+      renderHome();
+    });
+    wrap.appendChild(b);
+  });
+}
+
+/* ---------- 計測中 ---------- */
+function renderMeasuring() {
+  document.getElementById('measuring-start-time').textContent = fmtClock(state.sleepStartAt);
+}
+
+/* ---------- 起床確認 ---------- */
+function renderWake() {
+  // 確定済み・計測中でない場合はこの画面を開けない（記録の再編集防止）
+  if (!state.sleeping || !state.sleepStartAt) { showScreen('home'); return; }
+
+  const now = Date.now();
+  const rawMin = adjustedMinutes !== null ? adjustedMinutes : elapsedMinutes();
+  document.getElementById('wake-start-time').textContent = fmtClock(state.sleepStartAt);
+  document.getElementById('wake-now-time').textContent = fmtClock(now);
+  document.getElementById('wake-duration').innerHTML = fmtMinutesBig(rawMin);
+
+  const warn = document.getElementById('wake-warning');
+  const btnConfirm = document.getElementById('btn-confirm-sleep');
+  btnConfirm.disabled = false;
+  if (!isValidSleepMinutes(rawMin)) {
+    warn.style.display = 'block';
+    warn.textContent = rawMin <= 0
+      ? '睡眠時間が正しく計算できません。「起きた時間を修正する」から選び直してください。'
+      : '睡眠時間が24時間以上になっています。「起きた時間を修正する」から選び直してください。';
+    btnConfirm.disabled = true;
+  } else if (rawMin >= CONFIG.longSleepWarnMinutes) {
+    warn.style.display = 'block';
+    warn.textContent = '睡眠時間が16時間以上になっています。「起きた時間を修正する」から選び直してください。';
+    btnConfirm.disabled = true;   // 自動確定させない
+  } else if (rawMin < CONFIG.shortSleepWarnMinutes) {
+    warn.style.display = 'block';
+    warn.textContent = '睡眠時間が短めです。この時間で記録しますか？';
+  } else {
+    warn.style.display = 'none';
+  }
+
+  // 修正選択肢
+  const wrap = document.getElementById('adjust-options');
+  wrap.innerHTML = '';
+  CONFIG.adjustOptions.forEach(min => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = fmtMinutes(min);
+    b.classList.toggle('selected', min === adjustedMinutes);
+    b.addEventListener('click', () => {
+      adjustedMinutes = min;
+      renderWake();
+    });
+    wrap.appendChild(b);
+  });
+}
+
+/* ============================================================
+   睡眠フロー
+   ============================================================ */
+const startSleep = withGuard(() => {
+  state.sleeping = true;
+  state.sleepStartAt = Date.now();
+  commit();
+  showScreen('measuring');
+});
+
+const cancelSleep = withGuard(() => {
+  openModal('計測をやめますか？', '今回の計測は記録されません。', [
+    { label: 'やめる', style: 'btn-primary', onClick: () => {
+        state.sleeping = false;
+        state.sleepStartAt = null;
+        commit();
+        closeModal();
+        showScreen('home');
+      } },
+    { label: 'もどる', style: 'btn-ghost', onClick: closeModal },
+  ]);
+});
+
+/* ターン獲得計算：
+   - 目標以上眠れた場合は満額（寝すぎで減点しない）
+   - 目標未満の場合のみ、不足時間でテーブル判定 */
+function calcTurns(actualMinutes, targetMinutes) {
+  if (actualMinutes >= targetMinutes) return CONFIG.maxTurns;
+  const deficit = targetMinutes - actualMinutes;
+  for (const row of CONFIG.turnTable) {
+    if (deficit <= row.maxDiff) return row.turns;
+  }
+  return CONFIG.minTurns;
+}
+
+/* 睡眠時間の妥当性チェック（0以下・24時間以上は記録不可） */
+function isValidSleepMinutes(minutes) {
+  return Number.isFinite(minutes) && minutes > 0 && minutes < CONFIG.invalidMaxMinutes;
+}
+
+let lastReward = null;   // 直近の獲得結果（ターン獲得画面の表示用）
+
+const confirmSleep = withGuard(() => {
+  // --- 二重付与防止 ---
+  // 計測中でない（＝確定済み・キャンセル済み）場合は付与しない
+  if (!state.sleeping || !state.sleepStartAt) { showScreen('home'); return; }
+  // 同一セッション（睡眠開始時刻をIDとして使用）への再付与を防止
+  const sessionId = state.sleepStartAt;
+  if (state.rewardedSessionId === sessionId) { showScreen('home'); return; }
+
+  const minutes = adjustedMinutes !== null ? adjustedMinutes : elapsedMinutes();
+
+  // --- 異常値ガード ---
+  if (!isValidSleepMinutes(minutes)) {
+    openModal('記録できません', '睡眠時間が正しく計算できませんでした。「起きた時間を修正する」から選び直してください。', [
+      { label: 'もどる', style: 'btn-primary', onClick: closeModal },
+    ]);
+    return;
+  }
+
+  const gained = calcTurns(minutes, state.targetMinutes);
+
+  // --- 保存を演出より先に完了させる（演出中の遷移・再読み込みでもデータ保全） ---
+  state.sleeping = false;
+  state.lastWakeAt = Date.now();
+  state.lastSleepMinutes = minutes;
+  state.lastPlayDate = new Date().toDateString();
+  state.sleepStartAt = null;
+  state.rewardedSessionId = sessionId;   // このセッションは付与済み（再編集・再確定不可）
+  state.turns += gained;
+  commit();
+
+  adjustedMinutes = null;
+  lastReward = {
+    minutes,
+    target: state.targetMinutes,
+    gained,
+    achieved: minutes >= state.targetMinutes,
+  };
+  showScreen('reward');   // 記録→ターン獲得演出へ直行
+});
+
+/* ---------- ターン獲得画面 ---------- */
+function renderReward() {
+  // 直接遷移など結果がない場合はホームへ戻す
+  if (!lastReward) { showScreen('home'); return; }
+  const r = lastReward;
+  document.getElementById('reward-sub').textContent = r.achieved
+    ? '目標睡眠時間を達成しました！'
+    : `目標まであと${fmtMinutes(r.target - r.minutes)}。明日もチャレンジ！`;
+  document.getElementById('reward-actual').textContent = fmtMinutes(r.minutes);
+  document.getElementById('reward-target').textContent = fmtMinutes(r.target);
+
+  // ターン数のカウントアップ演出（reduced-motion時は即時表示）
+  const el = document.getElementById('reward-turns');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) {
+    el.textContent = r.gained;
+    return;
+  }
+  el.textContent = '0';
+  const start = performance.now();
+  const durationMs = 700;
+  function tick(now) {
+    const p = Math.min(1, (now - start) / durationMs);
+    el.textContent = Math.round(r.gained * (1 - Math.pow(1 - p, 3)));   // ease-out
+    if (p < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+/* ============================================================
+   バトル（フェーズ3）
+   ============================================================ */
+let battleLog = [];      // 表示用ログ（メモリのみ・最新3件）
+let battleHint = '';     // チョキ勝利時の予測表示
+
+function currentStage() {
+  if (state.areaCleared) return null;
+  return STAGES[Math.min(state.stageIndex, STAGES.length - 1)];
+}
+function currentEnemy() {
+  const stage = currentStage();
+  if (!stage || stage.type !== 'battle') return null;
+  return ENEMY_BY_ID[stage.enemyId];
+}
+function enemyWeights(enemy) {
+  if (!enemy.boss) return enemy.weights;
+  const phase = Math.floor(state.bossRound / 3) % enemy.phases.length;
+  return enemy.phases[phase];
+}
+function mostLikelyHand(weights) {
+  return Object.keys(weights).reduce((a, b) => (weights[a] >= weights[b] ? a : b));
+}
+function sampleHand(weights) {
+  const r = Math.random();
+  if (r < weights.g) return 'g';
+  if (r < weights.g + weights.c) return 'c';
+  return 'p';
+}
+function judge(player, enemy) {
+  if (player === enemy) return 'draw';
+  const beats = { g: 'c', c: 'p', p: 'g' };
+  return beats[player] === enemy ? 'win' : 'lose';
+}
+function ensureEnemyHp() {
+  const enemy = currentEnemy();
+  if (!enemy) return;
+  if (state.enemyHp === null || state.enemyHp === undefined) {
+    state.enemyHp = enemy.hp;
+    commit();
+  } else if (state.enemyHp > enemy.hp) {
+    // 保存データ異常（最大HP超え）は最大値にクランプ
+    state.enemyHp = enemy.hp;
+    commit();
+  }
+}
+function pushLog(text) {
+  battleLog.unshift(text);
+  battleLog = battleLog.slice(0, 3);
+}
+
+function renderBattle() {
+  document.getElementById('battle-turns').textContent = state.turns;
+  const stage = currentStage();
+  const handWrap = document.getElementById('hand-buttons');
+  const treasureBtn = document.getElementById('btn-open-treasure');
+
+  if (!stage) {
+    // エリアクリア済み
+    document.getElementById('battle-stage-label').textContent = 'エリア1 クリア！';
+    document.getElementById('enemy-face').textContent = '🏆';
+    document.getElementById('enemy-name').textContent = `${AREA1.name} 制覇！`;
+    document.getElementById('enemy-hp-text').textContent = '-';
+    document.getElementById('enemy-hp-fill').style.width = '0%';
+    document.getElementById('enemy-hint').textContent = '次のエリアは今後のアップデートで追加予定です';
+    document.getElementById('battle-log').innerHTML = '<div>おつかれさま！ マイルームでゆっくりしよう。</div>';
+    handWrap.style.display = 'none';
+    treasureBtn.style.display = 'none';
+    document.getElementById('no-turn-note').style.display = 'none';
+    return;
+  }
+
+  if (stage.type === 'treasure') {
+    // 宝箱ステージ（ターン消費なしであけられる）
+    document.getElementById('battle-stage-label').textContent = `エリア1 ${stage.label}`;
+    document.getElementById('enemy-face').textContent = '🎁';
+    document.getElementById('enemy-name').textContent = '宝箱';
+    document.getElementById('enemy-hp-text').textContent = '-';
+    document.getElementById('enemy-hp-fill').style.width = '0%';
+    document.getElementById('enemy-hint').textContent = 'ターンを使わずにあけられるよ！';
+    document.getElementById('battle-log').innerHTML = '<div>森のなかで宝箱を見つけた！</div>';
+    handWrap.style.display = 'none';
+    treasureBtn.style.display = 'block';
+    document.getElementById('no-turn-note').style.display = 'none';
+    return;
+  }
+
+  const enemy = currentEnemy();
+  ensureEnemyHp();
+  handWrap.style.display = 'flex';
+  treasureBtn.style.display = 'none';
+  const isBoss = !!enemy.boss;
+  document.getElementById('battle-stage-label').textContent = `エリア1 ${stage.label}`;
+  document.getElementById('enemy-face').textContent = enemy.emoji;
+  document.getElementById('enemy-name').textContent = (isBoss ? '👑 ' : '') + enemy.name;
+  document.getElementById('enemy-hp-text').textContent = `${state.enemyHp}/${enemy.hp}`;
+  document.getElementById('enemy-hp-fill').style.width =
+    Math.max(0, (state.enemyHp / enemy.hp) * 100) + '%';
+
+  // 敵の傾向表示（ボスは読めない演出、チョキ勝利時のみ予測を出す）
+  const hintEl = document.getElementById('enemy-hint');
+  if (battleHint) {
+    hintEl.textContent = battleHint;
+  } else if (isBoss) {
+    hintEl.textContent = '手の傾向が読めない…（3回ごとに変化するようだ）';
+  } else {
+    hintEl.textContent = `この敵は${HAND_NAMES[mostLikelyHand(enemy.weights)]}を出しやすい！`;
+  }
+
+  // ログ
+  document.getElementById('battle-log').innerHTML =
+    battleLog.length ? battleLog.map(l => `<div>${l}</div>`).join('') :
+    '<div>じゃんけんで攻撃しよう！ 1回につき1ターン消費します。</div>';
+
+  // ターン不足時はボタン無効化
+  const noTurn = state.turns <= 0;
+  document.querySelectorAll('.hand-btn').forEach(b => { b.disabled = noTurn; });
+  document.getElementById('no-turn-note').style.display = noTurn ? 'block' : 'none';
+}
+
+function showResultBanner(kind, text) {
+  const el = document.getElementById('result-banner');
+  el.className = 'result-banner ' + kind;
+  el.textContent = text;
+  // アニメ再生（reduced-motionはCSS側で無効化）
+  void el.offsetWidth;
+  el.classList.add('pop');
+}
+
+const playHand = withGuard(function (playerHand) {
+  const enemy = currentEnemy();
+  if (!enemy || state.turns <= 0) return;
+  ensureEnemyHp();
+
+  // ターン消費（結果に関わらず1消費）
+  state.turns -= 1;
+  if (enemy.boss) state.bossRound += 1;
+
+  const weights = enemyWeights(enemy);
+  const enemyHand = sampleHand(weights);
+  const result = judge(playerHand, enemyHand);
+
+  battleHint = '';
+  let dmg = 0;
+  let bonusText = '';
+
+  if (result === 'win') {
+    dmg = playerHand === 'g' ? 2 : 1;                       // グー：勝利時2ダメージ
+    if (playerHand === 'c') {                                // チョキ：次の手を予測表示
+      const next = mostLikelyHand(enemyWeights(enemy));
+      battleHint = `👁️ 予測：次は${HAND_NAMES[next]}を出しそう！`;
+    }
+    if (playerHand === 'p') {                                // パー：夢コイン+1
+      state.coins += 1;
+      bonusText = '（夢コイン+1）';
+    }
+    state.enemyHp = Math.max(0, state.enemyHp - dmg);
+  }
+
+  commit();   // 結果を先に保存（演出前）
+
+  const vsText = `${HAND_EMOJI[playerHand]} vs ${HAND_EMOJI[enemyHand]}`;
+  if (result === 'win') {
+    showResultBanner('win', `WIN！ ${dmg}ダメージ！`);
+    pushLog(`${vsText}　勝ち！ ${enemy.name}に${dmg}ダメージ ${bonusText}`);
+    const face = document.getElementById('enemy-face');
+    face.classList.remove('hit');
+    void face.offsetWidth;
+    face.classList.add('hit');
+  } else if (result === 'draw') {
+    showResultBanner('draw', 'あいこ！');
+    pushLog(`${vsText}　あいこ`);
+  } else {
+    showResultBanner('lose', 'まけ…');
+    pushLog(`${vsText}　負け…`);
+  }
+
+  renderBattle();
+
+  if (state.enemyHp <= 0) {
+    defeatEnemy(enemy);
+  }
+});
+
+function defeatEnemy(enemy) {
+  // 報酬付与（表示前に保存）
+  state.coins += enemy.reward.coin;
+  let levelUps = 0;
+  state.exp += enemy.reward.exp;
+  while (state.exp >= state.level * 20) {     // 次レベル必要経験値＝現在レベル×20
+    state.exp -= state.level * 20;
+    state.level += 1;
+    levelUps += 1;
+  }
+  let furnitureText = '';
+  if (enemy.reward.furniture) {
+    if (!state.ownedFurniture.includes(enemy.reward.furniture.id)) {
+      state.ownedFurniture.push(enemy.reward.furniture.id);
+    }
+    furnitureText = `<div class="drop">🛏️ 限定家具『${enemy.reward.furniture.name}』を手に入れた！</div>`;
+  }
+
+  // ステージ進行
+  const wasBoss = !!enemy.boss;
+  if (wasBoss) {
+    state.areaCleared = true;
+  } else {
+    state.stageIndex += 1;
+  }
+  state.enemyHp = null;      // 次の敵は入場時に初期化
+  state.bossRound = 0;
+  commit();
+
+  battleLog = [];
+  battleHint = '';
+
+  // 勝利パネル表示
+  document.getElementById('victory-title').textContent =
+    wasBoss ? '🎉 エリアボスを倒した！' : 'モンスターを倒した！';
+  document.getElementById('victory-emoji').textContent = enemy.emoji + '💫 🎁';
+  document.getElementById('victory-rewards').innerHTML =
+    `<div>🪙 夢コイン <b>+${enemy.reward.coin}</b></div>` +
+    `<div>⭐ 経験値 <b>+${enemy.reward.exp}</b></div>` +
+    (levelUps > 0 ? `<div>🆙 レベルアップ！ <b>Lv.${state.level}</b> になった！</div>` : '') +
+    furnitureText +
+    (wasBoss ? '<div style="margin-top:6px;">まどろみの森をクリアした！</div>' : '');
+  document.getElementById('btn-next-stage').textContent =
+    wasBoss ? 'とじる' : 'つぎのステージへ';
+  document.getElementById('victory-panel').classList.add('open');
+  lockScroll(true);
+}
+
+/* 宝箱ステージ：ターン消費なし・二重取得は withGuard＋ステージ種別チェックで防止 */
+const openTreasure = withGuard(() => {
+  const stage = currentStage();
+  if (!stage || stage.type !== 'treasure') return;
+  state.coins += stage.reward.coin;
+  state.stageIndex += 1;
+  state.enemyHp = null;
+  commit();   // 表示前に保存
+  battleLog = [];
+  battleHint = '';
+  document.getElementById('victory-title').textContent = '🎁 宝箱をあけた！';
+  document.getElementById('victory-emoji').textContent = '🎁✨';
+  document.getElementById('victory-rewards').innerHTML =
+    `<div>🪙 夢コイン <b>+${stage.reward.coin}</b></div>`;
+  document.getElementById('btn-next-stage').textContent = 'つぎのステージへ';
+  document.getElementById('victory-panel').classList.add('open');
+  lockScroll(true);
+});
+
+/* ============================================================
+   マップ（フェーズ4）
+   ============================================================ */
+function stageIcon(stage) {
+  if (stage.type === 'treasure') return '🎁';
+  return ENEMY_BY_ID[stage.enemyId].emoji;
+}
+function stageName(stage) {
+  if (stage.type === 'treasure') return '宝箱';
+  return ENEMY_BY_ID[stage.enemyId].name;
+}
+
+function renderMap() {
+  document.getElementById('season-goal').textContent = AREA1.seasonGoal;
+  document.getElementById('map-cleared-banner').style.display =
+    state.areaCleared ? 'block' : 'none';
+
+  const clearedCount = state.areaCleared ? STAGES.length : state.stageIndex;
+  document.getElementById('map-clear-count').textContent =
+    `${clearedCount} / ${STAGES.length}`;
+
+  const path = document.getElementById('map-path');
+  path.innerHTML = '';
+  STAGES.forEach((stage, i) => {
+    const cleared = state.areaCleared || i < state.stageIndex;
+    const current = !state.areaCleared && i === state.stageIndex;
+    const locked = !cleared && !current;
+
+    const node = document.createElement('div');
+    node.className = 'map-node'
+      + (cleared ? ' cleared' : '')
+      + (current ? ' current' : '')
+      + (locked ? ' locked' : '');
+
+    // 未開放は中身を隠す（先の楽しみを残す）。ボスの存在だけは見せる
+    const icon = locked ? (stage.boss ? '👑' : '🔒') : stageIcon(stage);
+    const name = locked ? '？？？' : stageName(stage);
+    const label = stage.boss ? '👑 エリアボス' : stage.label;
+    // クリア済みはチェック表示（戦闘ステージのみ。宝箱には表示しない）
+    const status = cleared
+      ? (stage.type === 'battle' ? '<span class="check">✓ クリア</span>' : '')
+      : current ? '<span class="now">挑戦中</span>' : '';
+
+    node.innerHTML =
+      `<div class="map-node-icon">${icon}</div>` +
+      `<div class="map-node-body">` +
+        `<div class="map-node-label">${label}</div>` +
+        `<div class="map-node-name">${name}</div>` +
+      `</div>` +
+      `<div class="map-node-status">${status}</div>`;
+
+    if (current) {
+      node.setAttribute('role', 'button');
+      node.setAttribute('tabindex', '0');
+      node.addEventListener('click', () => showScreen('battle'));
+      node.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showScreen('battle'); }
+      });
+    }
+    path.appendChild(node);
+  });
+}
+
+const stillSleeping = withGuard(() => {
+  // 睡眠開始時刻は変更せず、計測中へ戻る
+  adjustedMinutes = null;
+  showScreen('measuring');
+});
+
+/* 開発用：朝になったことを試す（睡眠開始時刻を遡らせて起床確認へ） */
+const devMorning = withGuard(() => {
+  state.sleepStartAt = Date.now() - CONFIG.devMorningSleepMinutes * 60000;
+  commit();
+  adjustedMinutes = null;
+  showScreen('wake');
+});
+
+/* ============================================================
+   ブラウザ復帰時の処理
+   - 計測中に復帰した場合、4時間以上経過していれば起床確認を表示
+   - 4時間未満なら計測中画面を維持
+   - 復帰時刻を自動で起床時刻として確定はしない
+   ============================================================ */
+function checkWakeOnReturn() {
+  if (!state.sleeping || !state.sleepStartAt) return;
+  if (currentScreen === 'wake') return;
+  if (elapsedMinutes() >= CONFIG.wakeCheckThresholdMinutes) {
+    adjustedMinutes = null;
+    showScreen('wake');
+  } else if (currentScreen !== 'measuring') {
+    showScreen('measuring');
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkWakeOnReturn();
+});
+window.addEventListener('pageshow', checkWakeOnReturn);
+window.addEventListener('focus', checkWakeOnReturn);
+
+/* ============================================================
+   ショップ・マイルーム（フェーズ5）
+   ============================================================ */
+function findSlotOf(furnitureId) {
+  for (const [slotId, fid] of Object.entries(state.placedFurniture)) {
+    if (fid === furnitureId) return slotId;
+  }
+  return null;
+}
+
+/* 設置：同一家具は元の枠から外し、対象枠の既存家具は所持に戻す（入れ替え） */
+function placeFurniture(furnitureId, slotId) {
+  if (!state.ownedFurniture.includes(furnitureId)) return;   // 未所持は設置不可
+  const slot = SLOTS.find(s => s.id === slotId);
+  const f = FURNITURE_BY_ID[furnitureId];
+  if (!slot || !f || slot.type !== f.slotType) return;       // 枠タイプ不一致は設置不可
+  // 同一家具が別枠にあれば外す
+  const prevSlot = findSlotOf(furnitureId);
+  if (prevSlot) delete state.placedFurniture[prevSlot];
+  // 1枠1個：対象枠に別家具があれば上書き（外れた家具は所持に残る＝入れ替え）
+  state.placedFurniture[slotId] = furnitureId;
+  commit();
+}
+
+function removeFurniture(furnitureId) {
+  const slotId = findSlotOf(furnitureId);
+  if (slotId) {
+    delete state.placedFurniture[slotId];
+    commit();
+  }
+}
+
+/* 所持家具タップ時：設置・移動・外すの操作 */
+function onFurnitureTap(furnitureId) {
+  const f = FURNITURE_BY_ID[furnitureId];
+  const compatSlots = SLOTS.filter(s => s.type === f.slotType);
+  const placedSlot = findSlotOf(furnitureId);
+
+  // 設置可能枠が1つ：未設置なら即設置（入れ替え含む）、設置済みなら外す確認
+  if (compatSlots.length === 1) {
+    if (placedSlot) {
+      openModal(`${f.name}`, 'この家具を部屋から外しますか？', [
+        { label: '外す', style: 'btn-primary', onClick: () => { removeFurniture(furnitureId); closeModal(); renderMyRoom(); showToast(`✓ ${f.name}を外しました`); } },
+        { label: 'やめる', style: 'btn-ghost', onClick: closeModal },
+      ]);
+    } else {
+      const swapped = state.placedFurniture[compatSlots[0].id];
+      placeFurniture(furnitureId, compatSlots[0].id);
+      renderMyRoom();
+      showToast(swapped
+        ? `✓ ${FURNITURE_BY_ID[swapped].name}と入れ替えました`
+        : `✓ ${f.name}を設置しました`);
+    }
+    return;
+  }
+
+  // 設置可能枠が複数（サイド枠）：枠を選択
+  const buttons = compatSlots.map(slot => {
+    const occupantId = state.placedFurniture[slot.id];
+    const isSelf = occupantId === furnitureId;
+    let label = slot.name;
+    if (isSelf) label += '（設置中）';
+    else if (occupantId) label += `（${FURNITURE_BY_ID[occupantId].name}と入れ替え）`;
+    return {
+      label,
+      style: isSelf ? 'btn-ghost' : 'btn-primary',
+      onClick: () => {
+        if (!isSelf) {
+          placeFurniture(furnitureId, slot.id);
+          showToast(`✓ ${f.name}を${slot.name}に設置しました`);
+        }
+        closeModal();
+        renderMyRoom();
+      },
+    };
+  });
+  if (placedSlot) {
+    buttons.push({ label: '外す', style: 'btn-ghost', onClick: () => { removeFurniture(furnitureId); closeModal(); renderMyRoom(); showToast(`✓ ${f.name}を外しました`); } });
+  }
+  buttons.push({ label: 'やめる', style: 'btn-ghost', onClick: closeModal });
+  openModal(`${f.emoji} ${f.name}`, 'どの枠に設置しますか？', buttons);
+}
+
+function renderMyRoom() {
+  // 部屋の枠を描画
+  const canvas = document.getElementById('room-canvas');
+  canvas.innerHTML = '';
+  SLOTS.forEach(slot => {
+    const fid = state.placedFurniture[slot.id];
+    const el = document.createElement('div');
+    el.className = 'room-slot slot-pos-' + slot.id + (fid ? ' filled' : '');
+    let emojiHtml;
+    if (fid) {
+      emojiHtml = `<div class="slot-emoji">${FURNITURE_BY_ID[fid].emoji}</div>`;
+    } else if (SLOT_DEFAULTS[slot.type]) {
+      // 初期部屋の備え付け（シンプルなベッド・小さな窓）
+      emojiHtml = `<div class="slot-emoji default-item">${SLOT_DEFAULTS[slot.type]}</div>`;
+    } else {
+      emojiHtml = `<div class="slot-emoji" style="opacity:.25;">＋</div>`;
+    }
+    el.innerHTML = emojiHtml +
+      `<div class="slot-label">${slot.name}${fid ? '：' + FURNITURE_BY_ID[fid].name : ''}</div>`;
+    // 枠タップ：設置中家具があれば操作、なければ案内
+    el.addEventListener('click', () => {
+      if (fid) onFurnitureTap(fid);
+    });
+    canvas.appendChild(el);
+  });
+
+  // 所持家具一覧
+  const inv = document.getElementById('furniture-inventory');
+  inv.innerHTML = '';
+  if (state.ownedFurniture.length === 0) {
+    inv.innerHTML = '<div class="inv-empty">まだ家具を持っていないよ。<br>ショップで夢コインと交換しよう！</div>';
+    return;
+  }
+  state.ownedFurniture.forEach(fid => {
+    const f = FURNITURE_BY_ID[fid];
+    if (!f) return;
+    const slotId = findSlotOf(fid);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'inv-item' + (slotId ? ' placed' : '');
+    btn.innerHTML =
+      `<div class="inv-emoji">${f.emoji}</div>` +
+      `<div class="inv-name">${f.name}</div>` +
+      `<div class="inv-state">${slotId ? '✓ ' + SLOTS.find(s => s.id === slotId).name : '未設置'}</div>`;
+    btn.addEventListener('click', () => onFurnitureTap(fid));
+    inv.appendChild(btn);
+  });
+}
+
+/* ---------- ショップ ---------- */
+const attemptPurchase = withGuard(function (furnitureId) {
+  const f = FURNITURE_BY_ID[furnitureId];
+  if (!f || f.shopHidden) return;
+  // 二重購入防止（1）：所持済みは受け付けない
+  if (state.ownedFurniture.includes(furnitureId)) return;
+  // コイン不足：理由を表示して購入不可
+  if (state.coins < f.price) {
+    openModal('夢コインが足りません', `「${f.name}」は${f.price}コインです。あと${f.price - state.coins}コイン必要です。バトルで集めよう！`, [
+      { label: 'とじる', style: 'btn-primary', onClick: closeModal },
+    ]);
+    return;
+  }
+  // 購入前の確認ダイアログ
+  openModal('購入しますか？', `${f.emoji} ${f.name}\n価格：${f.price}夢コイン`, [
+    { label: '購入する', style: 'btn-primary', onClick: () => {
+        // 二重購入防止（2）：確定直前に所持・残高を再チェック（連打・多重確定対策）
+        if (state.ownedFurniture.includes(furnitureId) || state.coins < f.price) {
+          closeModal();
+          renderShop();
+          return;
+        }
+        state.coins -= f.price;
+        state.ownedFurniture.push(furnitureId);
+        commit();   // 表示更新前に保存
+        closeModal();
+        renderShop();
+        showToast(`✓ ${f.name}を購入しました`);
+      } },
+    { label: 'やめる', style: 'btn-ghost', onClick: closeModal },
+  ]);
+});
+
+function renderShop() {
+  document.getElementById('shop-coins').textContent = state.coins.toLocaleString();
+  const grid = document.getElementById('shop-grid');
+  grid.innerHTML = '';
+  FURNITURE.filter(f => !f.shopHidden).forEach(f => {
+    const owned = state.ownedFurniture.includes(f.id);
+    const short = !owned && state.coins < f.price;
+    const item = document.createElement('div');
+    item.className = 'shop-item';
+    item.innerHTML =
+      `<div class="shop-emoji">${f.emoji}</div>` +
+      `<div class="shop-name">${f.name}</div>` +
+      `<div class="shop-price${short ? ' short' : ''}">🪙 ${f.price}</div>`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'shop-buy' + (owned ? ' owned' : short ? ' short-coin' : '');
+    btn.textContent = owned ? '✓ 購入済み' : short ? 'コイン不足' : '購入する';
+    btn.disabled = owned;   // 再購入不可。コイン不足はタップで理由表示
+    btn.addEventListener('click', () => attemptPurchase(f.id));
+    item.appendChild(btn);
+    grid.appendChild(item);
+  });
+}
+
+/* ============================================================
+   モーダル
+   ============================================================ */
+function lockScroll(on) {
+  document.getElementById('app-frame').classList.toggle('modal-lock', on);
+}
+function openModal(title, body, buttons) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').textContent = body;
+  const wrap = document.getElementById('modal-buttons');
+  wrap.innerHTML = '';
+  buttons.forEach(cfg => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn ' + cfg.style;
+    b.textContent = cfg.label;
+    b.addEventListener('click', cfg.onClick);
+    wrap.appendChild(b);
+  });
+  document.getElementById('modal-back').classList.add('open');
+  lockScroll(true);
+}
+function closeModal() {
+  document.getElementById('modal-back').classList.remove('open');
+  lockScroll(false);
+}
+
+/* トースト：獲得・購入・設置などの軽量フィードバック */
+let toastTimer = null;
+function showToast(text) {
+  const t = document.getElementById('toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+/* ============================================================
+   デバッグメニュー
+   ============================================================ */
+document.getElementById('debug-toggle').addEventListener('click', () => {
+  document.getElementById('debug-panel').classList.toggle('open');
+});
+document.querySelectorAll('#debug-panel button').forEach(b => {
+  b.addEventListener('click', () => {
+    const cmd = b.dataset.debug;
+    if (cmd === 'add-turns') {
+      state.turns += 10;
+      commit();
+      if (currentScreen === 'home') renderHome();
+      if (currentScreen === 'battle') renderBattle();
+    }
+    if (cmd === 'add-coins') {
+      state.coins += 500;
+      commit();
+      if (currentScreen === 'home') renderHome();
+    }
+    if (cmd === 'enemy-hp1') {
+      if (currentEnemy()) {
+        ensureEnemyHp();
+        state.enemyHp = 1;
+        commit();
+        if (currentScreen === 'battle') renderBattle();
+      }
+    }
+    if (cmd === 'enemy-reset') {
+      state.enemyHp = null;
+      state.bossRound = 0;
+      commit();
+      battleLog = [];
+      battleHint = '';
+      if (currentScreen === 'battle') { ensureEnemyHp(); renderBattle(); }
+    }
+    if (cmd === 'map-reset') {
+      state.stageIndex = 0;
+      state.enemyHp = null;
+      state.bossRound = 0;
+      state.areaCleared = false;
+      commit();
+      battleLog = [];
+      battleHint = '';
+      document.getElementById('victory-panel').classList.remove('open');
+  lockScroll(false);
+      if (currentScreen === 'battle') renderBattle();
+      if (currentScreen === 'home') renderHome();
+    }
+    if (cmd === 'sleep-now') {
+      state.sleeping = true;
+      state.sleepStartAt = Date.now();
+      commit();
+      showScreen('measuring');
+    }
+    if (cmd === 'force-wake') {
+      if (!state.sleepStartAt) {
+        state.sleeping = true;
+        state.sleepStartAt = Date.now() - CONFIG.devMorningSleepMinutes * 60000;
+        commit();
+      }
+      adjustedMinutes = null;
+      showScreen('wake');
+    }
+    if (cmd === 'reset-all') {
+      storage.clear();
+      state = storage.load();
+      adjustedMinutes = null;
+      showScreen('home');
+    }
+    document.getElementById('debug-panel').classList.remove('open');
+  });
+});
+
+/* ============================================================
+   イベント登録
+   ============================================================ */
+document.getElementById('btn-sleep').addEventListener('click', startSleep);
+document.getElementById('btn-cancel-measuring').addEventListener('click', cancelSleep);
+document.getElementById('btn-test-morning').addEventListener('click', devMorning);
+document.getElementById('btn-confirm-sleep').addEventListener('click', confirmSleep);
+document.getElementById('btn-still-sleeping').addEventListener('click', stillSleeping);
+document.getElementById('btn-go-battle').addEventListener('click', withGuard(() => showScreen('battle')));
+document.getElementById('btn-reward-home').addEventListener('click', withGuard(() => showScreen('home')));
+document.querySelectorAll('.hand-btn').forEach(b => {
+  b.addEventListener('click', () => playHand(b.dataset.hand));
+});
+document.getElementById('btn-open-treasure').addEventListener('click', openTreasure);
+document.getElementById('btn-to-shop').addEventListener('click', withGuard(() => showScreen('shop')));
+document.getElementById('btn-shop-back').addEventListener('click', withGuard(() => showScreen('myroom')));
+document.getElementById('btn-next-stage').addEventListener('click', withGuard(() => {
+  document.getElementById('victory-panel').classList.remove('open');
+  lockScroll(false);
+  document.getElementById('result-banner').textContent = '';
+  ensureEnemyHp();
+  renderBattle();
+}));
+document.getElementById('btn-open-adjust').addEventListener('click', () => {
+  document.getElementById('wake-adjust').classList.toggle('open');
+});
+document.querySelectorAll('#bottom-nav button').forEach(b => {
+  b.addEventListener('click', () => showScreen(b.dataset.nav));
+});
+
+/* ============================================================
+   星空の生成（装飾）
+   ============================================================ */
+(function makeStars() {
+  const field = document.getElementById('starfield');
+  for (let i = 0; i < 40; i++) {
+    const s = document.createElement('div');
+    s.className = 'star';
+    const size = Math.random() * 2 + 1;
+    s.style.width = size + 'px';
+    s.style.height = size + 'px';
+    s.style.left = Math.random() * 100 + '%';
+    s.style.top = Math.random() * 100 + '%';
+    s.style.animationDelay = (Math.random() * 3) + 's';
+    field.appendChild(s);
+  }
+})();
+
+/* ============================================================
+   起動時：計測状態を復元
+   - 睡眠計測中フラグが立っていれば計測中画面へ
+   - 4時間以上経過していれば起床確認へ
+   - 睡眠開始時刻が存在しない不整合はホームへ戻す
+   ============================================================ */
+(function boot() {
+  if (state.sleeping) {
+    if (!state.sleepStartAt) {
+      // 不整合：計測中なのに開始時刻がない
+      state.sleeping = false;
+      commit();
+      showScreen('home');
+      return;
+    }
+    if (elapsedMinutes() >= CONFIG.wakeCheckThresholdMinutes) {
+      showScreen('wake');
+    } else {
+      showScreen('measuring');
+    }
+  } else {
+    showScreen('home');
+  }
+})();
+</script>
+</body>
+</html>
